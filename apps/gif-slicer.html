@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GIF 切片生成器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        body {
+            background-color: #f3f4f6;
+            font-family: 'Segoe UI', sans-serif;
+        }
+
+        .upload-area {
+            border: 2px dashed #cbd5e1;
+            transition: all 0.3s ease;
+        }
+
+        .upload-area:hover,
+        .upload-area.dragover {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+
+        /* 确保 input 在最上层且充满容器 */
+        #file-input {
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body class="min-h-screen flex items-center justify-center py-10 px-4">
+
+    <div class="bg-white w-full max-w-4xl rounded-2xl shadow-xl overflow-hidden flex flex-col md:flex-row">
+        <!-- 左侧控制区 -->
+        <div class="w-full md:w-1/3 p-8 bg-gray-50 border-r border-gray-100 flex flex-col gap-6">
+            <h1 class="text-2xl font-bold text-gray-800">GIF 切片生成器</h1>
+
+            <!-- 上传区域 -->
+            <div id="drop-zone"
+                class="upload-area w-full h-40 rounded-xl flex flex-col items-center justify-center cursor-pointer bg-white text-gray-400 relative group">
+                <!-- 关键修复：z-index 设为 50，确保在最上层 -->
+                <input type="file" id="file-input" class="absolute inset-0 w-full h-full opacity-0 z-50"
+                    accept="image/*">
+                <svg class="w-10 h-10 mb-2 group-hover:text-blue-500 transition-colors" fill="none"
+                    stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12">
+                    </path>
+                </svg>
+                <span class="text-sm text-center px-2">点击上传 或 <br>粘贴图片 (Ctrl+V)</span>
+            </div>
+
+            <div class="space-y-4">
+                <div><label class="text-sm font-medium text-gray-700">横向 (Cols)</label><input type="number" id="cols"
+                        value="5" min="1" class="w-full px-3 py-2 border rounded-lg"></div>
+                <div><label class="text-sm font-medium text-gray-700">纵向 (Rows)</label><input type="number" id="rows"
+                        value="5" min="1" class="w-full px-3 py-2 border rounded-lg"></div>
+                <div><label class="text-sm font-medium text-gray-700">帧间隔 (ms)</label><input type="number" id="delay"
+                        value="350" min="50" class="w-full px-3 py-2 border rounded-lg"></div>
+            </div>
+
+            <button id="generate-btn"
+                class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg shadow disabled:opacity-50 transition-colors"
+                disabled>生成 GIF</button>
+            <button id="download-zip-btn"
+                class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-lg shadow disabled:opacity-50 transition-colors"
+                disabled>下载切片 ZIP</button>
+
+            <div id="progress-container" class="invisible">
+                <div class="flex justify-between text-xs text-gray-500 mb-1"><span>进度</span><span
+                        id="progress-text">0%</span></div>
+                <div class="w-full bg-gray-200 rounded-full h-2.5">
+                    <div id="progress-bar" class="bg-blue-600 h-2.5 rounded-full" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右侧预览区 -->
+        <div class="w-full md:w-2/3 p-8 bg-white flex flex-col items-center justify-center min-h-[400px] relative">
+            <div id="empty-state" class="text-center text-gray-400">
+                <p>请先上传图片</p>
+            </div>
+            <div id="preview-area" class="hidden flex flex-col items-center space-y-6 w-full">
+                <div class="relative inline-block">
+                    <img id="source-image" src="" class="max-h-64 object-contain border shadow-sm">
+                    <div id="grid-overlay" class="absolute inset-0 pointer-events-none border border-blue-500/30"></div>
+                </div>
+                <div id="result-container" class="hidden w-full text-center pt-6 border-t">
+                    <p class="text-xs font-bold text-green-600 mb-2">生成成功</p>
+                    <img id="result-gif" src=""
+                        class="max-h-64 object-contain border-2 border-green-500 mx-auto mb-4 bg-gray-50">
+                    <a id="download-link"
+                        class="inline-flex items-center px-6 py-2 bg-green-600 hover:bg-green-700 text-white rounded-md shadow transition-colors">下载
+                        GIF</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 1. 定义 DOM 元素
+        const els = {
+            dropZone: document.getElementById('drop-zone'),
+            fileInput: document.getElementById('file-input'),
+            sourceImage: document.getElementById('source-image'),
+            previewArea: document.getElementById('preview-area'),
+            emptyState: document.getElementById('empty-state'),
+            generateBtn: document.getElementById('generate-btn'),
+            downloadZipBtn: document.getElementById('download-zip-btn'),
+            resultContainer: document.getElementById('result-container'),
+            resultGif: document.getElementById('result-gif'),
+            downloadLink: document.getElementById('download-link'),
+            gridOverlay: document.getElementById('grid-overlay'),
+            cols: document.getElementById('cols'),
+            rows: document.getElementById('rows'),
+            delay: document.getElementById('delay'),
+            progressContainer: document.getElementById('progress-container'),
+            progressBar: document.getElementById('progress-bar'),
+            progressText: document.getElementById('progress-text')
+        };
+
+        let originalImg = null;
+
+        // 2. 绑定事件监听 (放在最外层，确保一定能执行)
+
+        // 文件选择
+        els.fileInput.addEventListener('change', function (e) {
+            if (e.target.files && e.target.files[0]) {
+                handleFile(e.target.files[0]);
+            }
+            // 重置 input，允许重复选择同一文件
+            this.value = '';
+        });
+
+        // 粘贴事件
+        document.addEventListener('paste', (e) => {
+            const items = e.clipboardData.items;
+            for (let i = 0; i < items.length; i++) {
+                if (items[i].type.indexOf('image') !== -1) {
+                    const blob = items[i].getAsFile();
+                    handleFile(blob);
+                    break;
+                }
+            }
+        });
+
+        // 拖拽效果
+        els.dropZone.addEventListener('dragover', (e) => { e.preventDefault(); els.dropZone.classList.add('dragover'); });
+        els.dropZone.addEventListener('dragleave', () => els.dropZone.classList.remove('dragover'));
+        els.dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            els.dropZone.classList.remove('dragover');
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                handleFile(e.dataTransfer.files[0]);
+            }
+        });
+
+        // 绑定其他按钮
+        els.generateBtn.addEventListener('click', generateGIF);
+        els.downloadZipBtn.addEventListener('click', downloadZip);
+        [els.cols, els.rows].forEach(i => i.addEventListener('input', updateGrid));
+
+        // 3. 核心功能函数
+        function handleFile(file) {
+            if (!file.type.startsWith('image/')) {
+                alert('请上传有效的图片文件');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    originalImg = img;
+                    els.sourceImage.src = img.src;
+
+                    // 界面切换
+                    els.emptyState.classList.add('hidden');
+                    els.previewArea.classList.remove('hidden');
+                    els.resultContainer.classList.add('hidden');
+                    els.generateBtn.disabled = false;
+                    els.downloadZipBtn.disabled = false;
+
+                    updateGrid();
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function updateGrid() {
+            if (!originalImg) return;
+            const c = parseInt(els.cols.value) || 1;
+            const r = parseInt(els.rows.value) || 1;
+
+            els.gridOverlay.style.display = 'grid';
+            els.gridOverlay.style.gridTemplateColumns = `repeat(${c}, 1fr)`;
+            els.gridOverlay.style.gridTemplateRows = `repeat(${r}, 1fr)`;
+            els.gridOverlay.innerHTML = '';
+
+            for (let i = 0; i < c * r; i++) {
+                const d = document.createElement('div');
+                d.style.border = '1px dashed rgba(59,130,246,0.5)';
+                if (i === 0) d.innerHTML = '<span class="text-[10px] text-blue-800 bg-blue-100 p-1 block w-max">Start</span>';
+                els.gridOverlay.appendChild(d);
+            }
+        }
+
+        function computeTiles(img, cols, rows) {
+            const w = img.width;
+            const h = img.height;
+            const tileW = Math.floor(w / cols);
+            const tileH = Math.floor(h / rows);
+
+            let maxW = 0, maxH = 0;
+            const tiles = [];
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const left = c * tileW;
+                    const upper = r * tileH;
+                    const right = (c < cols - 1) ? (c + 1) * tileW : w;
+                    const lower = (r < rows - 1) ? (r + 1) * tileH : h;
+                    const currentW = right - left;
+                    const currentH = lower - upper;
+
+                    maxW = Math.max(maxW, currentW);
+                    maxH = Math.max(maxH, currentH);
+                    tiles.push({ r, c, left, upper, width: currentW, height: currentH });
+                }
+            }
+
+            return { w, h, tileW, tileH, maxW, maxH, tiles };
+        }
+
+        function generateGIF() {
+            if (!originalImg) return;
+
+            const cols = parseInt(els.cols.value);
+            const rows = parseInt(els.rows.value);
+            const delay = parseInt(els.delay.value);
+
+            els.generateBtn.disabled = true;
+            els.downloadZipBtn.disabled = true;
+            els.generateBtn.textContent = '正在初始化...';
+            els.progressContainer.classList.remove('invisible');
+            updateProgress(0);
+
+            // === 延迟创建 Worker ===
+            // 尝试绕过 file:// 协议限制。如果在本地直接运行失败，会进入 catch
+            let workerScript = 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js';
+
+            // 尝试创建一个 blob URL 来 hack（某些浏览器版本有效）
+            try {
+                const blob = new Blob([`importScripts('${workerScript}');`], { type: 'application/javascript' });
+                workerScript = URL.createObjectURL(blob);
+            } catch (e) {
+                console.warn("Blob worker creation failed, falling back to CDN url", e);
+            }
+
+            try {
+                const gif = new GIF({
+                    workers: 2,
+                    quality: 10,
+                    workerScript: workerScript, // 这里动态传入
+                    width: originalImg.width, // 这里的初始值不重要，后面会覆盖
+                    height: originalImg.height
+                });
+
+                const { maxW, maxH, tiles } = computeTiles(originalImg, cols, rows);
+
+                // 强制设置 GIF 尺寸
+                gif.options.width = maxW;
+                gif.options.height = maxH;
+
+                // 绘制每一帧
+                for (const t of tiles) {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = maxW; canvas.height = maxH;
+                    const ctx = canvas.getContext('2d');
+
+                    // 白色背景，防止透明图重叠出问题
+                    ctx.fillStyle = '#fff';
+                    ctx.fillRect(0, 0, maxW, maxH);
+
+                    ctx.drawImage(originalImg, t.left, t.upper, t.width, t.height, 0, 0, t.width, t.height);
+                    gif.addFrame(canvas, { delay: delay });
+                }
+
+                gif.on('progress', p => updateProgress(Math.round(p * 100)));
+
+                gif.on('finished', blob => {
+                    const url = URL.createObjectURL(blob);
+                    els.resultGif.src = url;
+                    els.downloadLink.href = url;
+                    els.downloadLink.download = `split_${cols}x${rows}.gif`;
+
+                    els.resultContainer.classList.remove('hidden');
+                    resetBtn();
+                    els.resultContainer.scrollIntoView({ behavior: 'smooth' });
+                });
+
+                // 渲染
+                els.generateBtn.textContent = '正在渲染...';
+                gif.render();
+
+            } catch (err) {
+                console.error(err);
+                alert("生成失败！\n\n原因：浏览器安全限制禁止了 Worker 加载。\n\n解决方法：\n请不要直接双击 html 文件，而是使用 Python 启动一个本地服务器：\n1. 在当前文件夹打开命令行\n2. 输入 python -m http.server\n3. 访问 http://localhost:8000");
+                resetBtn();
+            }
+        }
+
+        async function downloadZip() {
+            if (!originalImg) return;
+
+            const cols = parseInt(els.cols.value) || 1;
+            const rows = parseInt(els.rows.value) || 1;
+
+            els.downloadZipBtn.disabled = true;
+            els.downloadZipBtn.textContent = '正在打包...';
+            els.progressContainer.classList.remove('invisible');
+            updateProgress(0);
+
+            try {
+                const zip = new JSZip();
+                const folder = zip.folder(`split_${cols}x${rows}`);
+
+                const { tiles } = computeTiles(originalImg, cols, rows);
+
+                const total = tiles.length;
+                let done = 0;
+
+                for (const t of tiles) {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = t.width;
+                    canvas.height = t.height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(originalImg, t.left, t.upper, t.width, t.height, 0, 0, t.width, t.height);
+
+                    const blob = await new Promise((resolve, reject) => {
+                        canvas.toBlob(b => b ? resolve(b) : reject(new Error('toBlob 失败')), 'image/png');
+                    });
+
+                    folder.file(`r${String(t.r + 1).padStart(2, '0')}_c${String(t.c + 1).padStart(2, '0')}.png`, blob);
+                    done++;
+                    updateProgress(Math.round((done / total) * 80));
+                }
+
+                const zipBlob = await zip.generateAsync(
+                    { type: 'blob' },
+                    metadata => updateProgress(80 + Math.round(metadata.percent * 0.2))
+                );
+
+                const url = URL.createObjectURL(zipBlob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `split_${cols}x${rows}.zip`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } catch (err) {
+                console.error(err);
+                alert('打包失败，请重试。');
+            } finally {
+                resetZipBtn();
+            }
+        }
+
+        function updateProgress(p) {
+            els.progressBar.style.width = p + '%';
+            els.progressText.textContent = p + '%';
+        }
+
+        function resetBtn() {
+            els.generateBtn.disabled = false;
+            els.generateBtn.textContent = '生成 GIF';
+            if (originalImg) els.downloadZipBtn.disabled = false;
+            els.progressContainer.classList.add('invisible');
+        }
+
+        function resetZipBtn() {
+            if (originalImg) els.downloadZipBtn.disabled = false;
+            els.downloadZipBtn.textContent = '下载切片 ZIP';
+            els.progressContainer.classList.add('invisible');
+        }
+    </script>
+</body>
+
+</html>

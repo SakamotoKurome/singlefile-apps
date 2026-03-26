@@ -1,0 +1,79 @@
+﻿<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Singlefile Apps</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f8f7f5;
+        --fg: #1c1c1c;
+        --muted: #666;
+        --accent: #0b4f6c;
+        --card: #ffffff;
+        --border: #e4e1dc;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+        background: var(--bg);
+        color: var(--fg);
+      }
+      header {
+        padding: 48px 20px 24px;
+        text-align: center;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 32px;
+      }
+      p { margin: 0; color: var(--muted); }
+      main {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 24px 20px 64px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px;
+      }
+      ul { list-style: none; padding: 0; margin: 0; }
+      li { padding: 12px 0; border-bottom: 1px solid var(--border); }
+      li:last-child { border-bottom: none; }
+      a {
+        color: var(--accent);
+        text-decoration: none;
+        font-weight: 600;
+      }
+      a:hover { text-decoration: underline; }
+      .empty { color: var(--muted); font-style: italic; }
+      footer {
+        text-align: center;
+        padding: 24px 20px 48px;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      code { background: #f1eee9; padding: 2px 6px; border-radius: 6px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Singlefile Apps</h1>
+      <p>A collection of single-file HTML apps.</p>
+    </header>
+    <main>
+      <div class="card">
+        <ul>
+          <li><a href="apps/gif-slicer.html">GIF Slicer</a></li>
+        </ul>
+      </div>
+    </main>
+    <footer>
+      Served via GitHub Pages.
+    </footer>
+  </body>
+</html>
